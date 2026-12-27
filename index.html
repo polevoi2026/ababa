@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Счётчики</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1976d2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Счётчики">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body { background: #fafafa; display: flex; align-items: center;
+         justify-content: center; font-family: sans-serif; padding: 0; }
+
+  .phone {
+    width: 100%; max-width: 430px;
+    height: 100%; max-height: 860px;
+    display: flex; flex-direction: column;
+  }
+  .screen {
+    flex: 1; background: #fafafa;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+
+  .scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
+  .scroll table {
+    border-collapse: collapse; font-size: 15px; background: #fff;
+    width: 100%;
+  }
+  th, td { padding: 2px 6px; text-align: center;
+           white-space: nowrap; height: 26px; line-height: 1.15; }
+  td { border-top: 1px solid #ececec; }
+  th { background: #1976d2; color: #fff; font-weight: normal; font-size: 16px;
+       padding: 4px 6px; position: sticky; top: 0; z-index: 2; }
+  th.obj-h { text-align: left; left: 0; z-index: 3; position: sticky; font-size: 16px;
+             cursor: pointer; }
+  th.diff { background: #388e3c; cursor: pointer; }
+  th.date-h { font-size: 16px; }
+  th.date-h.empty { color: #bbdefb; }
+  td.obj { text-align: left; background: #f5f5f5; font-weight: bold;
+           font-size: 15px; position: sticky; left: 0; z-index: 1; }
+  td.val { font-family: monospace; font-size: 18px;
+           cursor: pointer; font-weight: bold; }
+  td.val.sel { background: #1976d2; color: #fff; }
+  td.diff { background: #f1f8e9; font-family: monospace; color: #2e7d32;
+            font-weight: bold; font-size: 18px; }
+  td.diff.neg { color: #c62828; }
+  td.diff.empty { color: #ccc; background: #fafafa; font-weight: normal; }
+
+  td.spacer { background: #fafafa; color: #ccc; text-align: center; }
+  tr.spacer-row td { border-top: 1px solid #ececec; height: 26px; }
+  td.pad { background: #fff; border-top: none; }
+
+  /* === ЦВЕТА ПО НОРМЕ (подсчёт только цифр, запятая не считается) === */
+  /* невыделенная: слабый оттенок, чёрные цифры */
+  td.val.under { background: #fff7c2; color: #000; }
+  td.val.over  { background: #fddede; color: #000; }
+  td.val.normv { background: #fff; color: #000; }
+  /* выделенная: насыщенный цвет, белые цифры */
+  td.val.sel.under { background: #f9a825 !important; color: #fff !important; }
+  td.val.sel.over  { background: #d32f2f !important; color: #fff !important; }
+  td.val.sel.normv { background: #1976d2; color: #fff; }
+
+  /* заполнители недостающих цифр и тусклая запятая */
+  .ph   { color: rgba(0,0,0,.30); }
+  .ph-c { color: rgba(0,0,0,.35); }
+  td.val.sel .ph   { color: rgba(255,255,255,.55); }
+  td.val.sel .ph-c { color: rgba(255,255,255,.55); }
+  .display-value .ph   { color: #c8c8c8; }
+  .display-value .ph-c { color: #c8c8c8; }
+
+  /* === ШТОРКИ НА СТОЛБЦАХ: полупрозрачное перекрытие === */
+  .cover-prev td.val[data-field="prev"],
+  .cover-cur  td.val[data-field="cur"] {
+    background: #dfe7f2 !important;
+    color: rgba(0,0,0,.16) !important;
+    pointer-events: none;
+  }
+  .cover-prev th.prev-h, .cover-cur th.cur-h { background: #7986cb; }
+
+  /* === ШТОРКА-ЛИНЕЙКА: приглушаем всё, кроме строки под линейкой === */
+  .curtain-on tr.curt-dim td {
+    background: #eaf2fb !important;
+    color: #bbb !important;
+    border-top-color: #eaf2fb !important;
+  }
+  /* Выделенная ячейка не тонет в приглушённой зоне */
+  .curtain-on tr.curt-dim td.val.sel {
+    background: #1976d2 !important;
+    color: #fff !important;
+  }
+
+  /* === ТАБЛО === */
+  .display {
+    background: #fff;
+    color: #000;
+    padding: 2px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    border-top: 1px solid #ccc;
+    border-bottom: 1px solid #ccc;
+  }
+  .display-value {
+    font-family: monospace;
+    font-size: 34px;
+    font-weight: bold;
+    line-height: 1;
+    color: #000;
+    word-break: break-all;
+    text-align: center;
+  }
+  .display-value.empty { color: #bbb; }
+  .display-value.obj {
+    font-family: sans-serif;
+    font-size: 26px;
+    letter-spacing: .5px;
+  }
+
+  /* === КЛАВИАТУРА === */
+  .kbd { background: #d0d0d0; padding: 4px; display: grid;
+         grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .kbd button { height: 56px; padding: 0;
+                font-size: 36px; font-weight: bold;
+                border: none; border-radius: 7px; background: #fff;
+                color: #000; font-family: monospace; }
+  .kbd button:active { background: #b0bec5; }
+  .kbd button.fn { background: #b0b0b0; font-size: 28px;}
+  .kbd button.svc-clear { background: #b0b0b0;}
+  .kbd button.svc-excel { background: #b0b0b0; }
+  .kbd button.svc-import{ background: #b0b0b0; }
+  .kbd button.svc-done  { background: #b0b0b0;}
+
+  .kbd button:disabled {
+    opacity: .4; color: #666; background: #c8c8c8; cursor: default;
+  }
+  .kbd button:disabled:active { background: #c8c8c8; }
+
+  .kbd button.holding {
+    background: #8bc34a !important;
+    color: #fff !important;
+  }
+
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; padding: 16px;
+  }
+  .modal-back[hidden] { display: none; }
+  .modal {
+    background: #fff; border-radius: 16px; padding: 16px;
+    width: 100%; max-width: 340px; box-shadow: 0 20px 60px rgba(0,0,0,.4);
+    font-size: 15px;
+  }
+  .modal h3 { margin: 0 0 10px; font-size: 16px; }
+  .modal p { margin: 0 0 12px; color: #444; }
+  .modal .row { display: flex; gap: 8px; }
+  .modal .row button {
+    flex: 1; padding: 10px; font-size: 15px; border: none; border-radius: 8px;
+    font-weight: bold;
+  }
+  .modal .row .ok { background: #1976d2; color: #fff; }
+  .modal .row .cancel { background: #e0e0e0; color: #000; }
+  .modal .row .danger { background: #b71c1c; color: #fff; }
+
+  .import-list {
+    display: flex; flex-direction: column; gap: 6px;
+    margin-bottom: 12px;
+  }
+  .import-list label {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 8px; cursor: pointer;
+    background: #f5f5f5;
+  }
+  .import-list input[type="checkbox"] {
+    width: 20px; height: 20px; accent-color: #1976d2;
+  }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+    background: rgba(0,0,0,.85); color: #fff; padding: 10px 16px;
+    border-radius: 20px; font-size: 14px; z-index: 200;
+    opacity: 0; transition: opacity .2s; pointer-events: none;
+    max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="screen">
+    <div class="scroll" id="scroll">
+      <table id="tbl"></table>
+    </div>
+    <div class="display" id="display">
+      <div class="display-value empty" id="displayValue">—</div>
+    </div>
+    <div class="kbd" id="kbd">
+      <button type="button" data-k="1">1</button>
+      <button type="button" data-k="2">2</button>
+      <button type="button" data-k="3">3</button>
+      <button type="button" class="svc-clear" id="btnClear">C</button>
+      <button type="button" data-k="4">4</button>
+      <button type="button" data-k="5">5</button>
+      <button type="button" data-k="6">6</button>
+      <button type="button" class="svc-excel" id="btnXLSX">X</button>
+      <button type="button" data-k="7">7</button>
+      <button type="button" data-k="8">8</button>
+      <button type="button" data-k="9">9</button>
+      <button type="button" class="svc-import" id="btnImport">T</button>
+      <button type="button" data-k=",">,</button>
+      <button type="button" data-k="0">0</button>
+      <button type="button" class="fn" id="btnBack">⌫</button>
+      <button type="button" class="svc-done" id="btnDone">✓</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-back" id="modalBack" hidden>
+  <div class="modal" id="modal"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+const DEFAULT_OBJS = [
+  'ТВОДА1','ТВОДА2','ПОДП1,2','ПОДП3,4 (1)','ПОДП3,4 (2)',
+  'ОБЩ.ПОДП','СКВ5','СКВ4','СКВ3','СКВ2','СКВ1',
+  'ГАЗ.ДЕПО','ГАЗ.ЖБИ','ГАЗ.ПОКР','ГАЗ.ЗДРАВ',
+  'ГАЗ.АЛ.КОНС','НАСОСН.','ЕМКОСТЬ','ВЕСОВАЯ','ГАЗ.КОТЕЛ',
+  'ГАЗ.КПП1','Газ.покр','ЦОД'
+];
+
+const CUT_LENGTHS = [
+3,//ТВОДА1
+3,//ТВОДА2
+3,//ПОДП1,2
+3,//ПОДП3,4 (1)
+3,//ПОДП3,4 (2)',
+3,//ОБЩ.ПОДП
+3,//СКВ5
+3,//СКВ4
+3,//СКВ3
+3,//СКВ2
+3,//СКВ1',
+3,//ГАЗ.ДЕПО
+3,//ГАЗ.ЖБИ
+3,//ГАЗ.ПОКР
+3,//ГАЗ.ЗДРАВ',
+3,//ГАЗ.АЛ.КОНС
+3,//НАСОСН.
+1,//ЕМКОСТЬ
+1,//ВЕСОВАЯ
+5,//ГАЗ.КОТЕЛ',
+3,//ГАЗ.КПП1
+4,//Газ.покр
+3,//ЦОД'
+];
+
+const LS_KEY = 'schetchiki_v1';
+const objs = DEFAULT_OBJS.slice();
+let data = {};
+let lenMem = {};   // норма разрядности: obj -> {d: всего цифр, c: цифр до запятой|null}
+let datePrev = '';
+let dateCur  = '';
+
+function saveState(){
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      objs: objs, data: data, lenMem: lenMem,
+      datePrev: datePrev, dateCur: dateCur
+    }));
+  } catch (e) {}
+}
+
+let saveTimer = null;
+function saveStateDebounced(){
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveState, 300);
+}
+
+function loadState(){
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return false;
+    const s = JSON.parse(raw);
+    if (Array.isArray(s.objs) && s.objs.length){
+      objs.length = 0;
+      s.objs.forEach(o => objs.push(o));
+    }
+    if (s.data && typeof s.data === 'object') data = s.data;
+    if (s.lenMem && typeof s.lenMem === 'object'){
+      lenMem = {};
+      Object.keys(s.lenMem).forEach(k => {
+        const n = s.lenMem[k];
+        if (typeof n === 'number') lenMem[k] = { d: n, c: null };          // старый формат
+        else if (n && n.d) lenMem[k] = { d: n.d, c: (n.c === undefined ? null : n.c) };
+      });
+    }
+    if (typeof s.datePrev === 'string') datePrev = s.datePrev;
+    if (typeof s.dateCur  === 'string') dateCur  = s.dateCur;
+    return true;
+  } catch (e) { return false; }
+}
+
+function pad2(n){ return String(n).padStart(2, '0'); }
+function fmtDate(d){
+  return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' +
+         String(d.getFullYear()).slice(-2);
+}
+function initDatesAuto(){
+  const today = new Date();
+  dateCur = fmtDate(today);
+  const y = new Date(today);
+  y.setDate(y.getDate() - 1);
+  datePrev = fmtDate(y);
+}
+
+function parseNum(s){
+  if (s === undefined || s === null || s === '') return null;
+  const t = String(s).trim().replace(',', '.');
+  if (t === '') return null;
+  const n = parseFloat(t);
+  return Number.isNaN(n) ? null : n;
+}
+function fmtNum(n){
+  if (n === null) return '';
+  const r = Math.round(n * 100) / 100;
+  return String(r).replace('.', ',');
+}
+
+let selObj = null;
+let selField = null;
+let displayMode = 'obj';
+let curtainMode = false;
+let colState = 0;   // 0 = оба видны, 1 = закрыт левый, 2 = закрыт правый
+
+const $tbl   = document.getElementById('tbl');
+const $scroll= document.getElementById('scroll');
+const $modalBack = document.getElementById('modalBack');
+const $modal = document.getElementById('modal');
+const $toast = document.getElementById('toast');
+const $displayValue = document.getElementById('displayValue');
+
+const esc = (s) => String(s).replace(/[&<>"']/g, c => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+));
+
+function cssEscape(s){
+  if (window.CSS && CSS.escape) return CSS.escape(s);
+  return String(s).replace(/([^\w-])/g, '\\$1');
+}
+
+/* === НОРМА РАЗРЯДНОСТИ (только цифры, запятая не считается) === */
+function digitsOf(v){
+  const m = String(v === undefined || v === null ? '' : v).match(/\d/g);
+  return m ? m.length : 0;
+}
+function commaPosOf(v){
+  const s = String(v === undefined || v === null ? '' : v);
+  const i = s.indexOf(',');
+  if (i < 0) return null;
+  return digitsOf(s.slice(0, i));
+}
+function getNorm(o){
+  if (lenMem[o] && lenMem[o].d){
+    return { d: lenMem[o].d, c: (lenMem[o].c === undefined ? null : lenMem[o].c) };
+  }
+  // пока нормы нет — берём разрядность вчерашнего показания
+  const prev = (data[o] || {}).prev;
+  if (prev !== undefined && prev !== ''){
+    const d = digitsOf(prev), c = commaPosOf(prev);
+    if (d > 0) return { d: d, c: c };
+  }
+  return null;
+}
+function valueClass(o, v){
+  const n = getNorm(o);
+  if (!n) return '';
+  const vd = digitsOf(v);
+  if (vd === 0) return '';
+  if (vd < n.d) return ' under';
+  if (vd > n.d) return ' over';
+  return ' normv';
+}
+/* шаблон показания: цифры + подчёркивания на месте недостающих, запятая по норме */
+function patternHTML(o, v){
+  const n = getNorm(o);
+  v = (v === undefined || v === null) ? '' : String(v);
+  if (!n) return v === '' ? '—' : esc(v);
+  const ds = v.replace(/\D/g, '').split('');
+  const hasC = v.indexOf(',') >= 0;
+  if (n.c === null || n.c === undefined){
+    let t = esc(v);
+    const tail = Math.max(0, n.d - ds.length);
+    for (let i = 0; i < tail; i++) t += '<span class="ph">_</span>';
+    return t;
+  }
+  let out = '';
+  const total = Math.max(n.d, ds.length);
+  for (let i = 0; i < total; i++){
+    if (i === n.c) out += hasC ? ',' : '<span class="ph-c">,</span>';
+    out += (i < ds.length) ? esc(ds[i]) : '<span class="ph">_</span>';
+  }
+  return out;
+}
+
+/* === ШТОРКА-ЛИНЕЙКА === */
+function updateCurtain(){
+  if (!curtainMode) return;
+  const header = $tbl.rows[0];
+  const headerH = header ? header.offsetHeight : 30;
+  const limit = $scroll.getBoundingClientRect().top + headerH;
+
+  let cleanRowFound = false;
+  let lastDataRow = null;
+
+  for (let i = 1; i < $tbl.rows.length; i++){
+    const tr = $tbl.rows[i];
+    if (!tr.querySelector('td.obj')) continue;
+
+    lastDataRow = tr;
+
+    if (!cleanRowFound) {
+      const r = tr.getBoundingClientRect();
+      if (r.top >= limit - 1) {
+        cleanRowFound = true;
+        tr.classList.remove('curt-dim');
+      } else {
+        tr.classList.add('curt-dim');
+      }
+    } else {
+      tr.classList.add('curt-dim');
+    }
+  }
+
+  if (!cleanRowFound && lastDataRow) {
+    lastDataRow.classList.remove('curt-dim');
+  }
+}
+
+let curtPending = false;
+function scheduleCurtain(){
+  if (!curtainMode) return;
+  if (curtPending) return;
+  curtPending = true;
+  requestAnimationFrame(() => { curtPending = false; updateCurtain(); });
+}
+
+/* === ШТОРКИ НА СТОЛБЦАХ === */
+function applyColCover(){
+  $tbl.classList.toggle('cover-prev', colState === 1);
+  $tbl.classList.toggle('cover-cur',  colState === 2);
+}
+
+function render(keepScroll = true){
+  const st = keepScroll ? $scroll.scrollTop : 0;
+  const sl = keepScroll ? $scroll.scrollLeft : 0;
+
+  const labelPrev = datePrev || 'Вчера';
+  const labelCur  = dateCur  || 'Сегодня';
+
+  let html = '<tr>'
+           + '<th class="obj-h" id="thObj" style="width:1%">Объект</th>'
+           + `<th class="date-h prev-h" style="width:33%">${esc(labelPrev)}</th>`
+           + `<th class="date-h cur-h" style="width:33%">${esc(labelCur)}</th>`
+           + '<th class="diff" style="width:33%">Расход</th>'
+           + '</tr>';
+
+  objs.forEach((o, idx) => {
+    const d = data[o] || {};
+    const prev = d.prev !== undefined ? d.prev : '';
+    const cur  = d.cur  !== undefined ? d.cur  : '';
+
+    const prevSel = (selObj === o && selField === 'prev');
+    const curSel  = (selObj === o && selField === 'cur');
+
+    const prevHtml = (prevSel && getNorm(o)) ? patternHTML(o, prev)
+                                             : (prev === '' ? '—' : esc(prev));
+    const curHtml  = (curSel  && getNorm(o)) ? patternHTML(o, cur)
+                                             : (cur === '' ? '—' : esc(cur));
+
+    html += '<tr>';
+    html += `<td class="obj">${esc(o)}</td>`;
+    html += `<td class="val${valueClass(o, prev)}${prevSel ? ' sel' : ''}" data-obj="${esc(o)}" data-field="prev">${prevHtml}</td>`;
+    html += `<td class="val${valueClass(o, cur)}${curSel ? ' sel' : ''}" data-obj="${esc(o)}" data-field="cur">${curHtml}</td>`;
+    html += `<td class="diff empty" data-diff="${idx}">—</td>`;
+    html += '</tr>';
+  });
+
+  html += '<tr class="spacer-row">'
+        + '<td class="spacer">···</td>'
+        + '<td></td><td></td><td class="diff empty"></td>'
+        + '</tr>';
+
+  const padH = Math.max(200, ($scroll.clientHeight || 600) - 78);
+  html += `<tr><td class="pad" colspan="4" style="height:${padH}px"></td></tr>`;
+
+  $tbl.innerHTML = html;
+  applyColCover();
+  $tbl.classList.toggle('curtain-on', curtainMode);
+  updateDiffs();
+  updateDisplay();
+
+  if (keepScroll){
+    $scroll.scrollTop = st;
+    $scroll.scrollLeft = sl;
+  }
+
+  scheduleCurtain();
+  saveStateDebounced();
+}
+
+function updateDiffs(){
+  objs.forEach((o, idx) => {
+    const d = data[o] || {};
+    const pN = parseNum(d.prev), cN = parseNum(d.cur);
+    const cell = $tbl.querySelector(`td[data-diff="${idx}"]`);
+    if (!cell) return;
+    if (pN !== null && cN !== null){
+      const diff = cN - pN;
+      cell.textContent = fmtNum(diff);
+      cell.className = 'diff' + (diff < 0 ? ' neg' : '');
+    } else {
+      cell.textContent = '—';
+      cell.className = 'diff empty';
+    }
+  });
+}
+
+function updateDisplay(){
+  if (!selObj || !selField){
+    $displayValue.textContent = '—';
+    $displayValue.classList.add('empty');
+    $displayValue.classList.remove('obj');
+    return;
+  }
+  if (displayMode === 'obj'){
+    $displayValue.textContent = selObj;
+    $displayValue.classList.remove('empty');
+    $displayValue.classList.add('obj');
+    return;
+  }
+  const d = data[selObj] || {};
+  const v = d[selField];
+  $displayValue.classList.remove('obj');
+  if ((v === undefined || v === '') && !getNorm(selObj)){
+    $displayValue.textContent = '—';
+    $displayValue.classList.add('empty');
+  } else {
+    $displayValue.innerHTML = patternHTML(selObj, v === undefined ? '' : v);
+    $displayValue.classList.remove('empty');
+  }
+}
+
+function updateCell(obj, field){
+  const sel = `td.val[data-obj="${cssEscape(obj)}"][data-field="${field}"]`;
+  const td = $tbl.querySelector(sel);
+  if (!td) return;
+
+  const d = data[obj] || {};
+  const v = d[field] !== undefined ? d[field] : '';
+  const isSel = (selObj === obj && selField === field);
+
+  if (isSel && getNorm(obj)){
+    td.innerHTML = patternHTML(obj, v);
+  } else {
+    td.textContent = v === '' ? '—' : v;
+  }
+  td.className = 'val' + valueClass(obj, v) + (isSel ? ' sel' : '');
+
+  const tr = td.closest('tr');
+  if (tr){
+    const diffCell = tr.querySelector('td.diff');
+    if (diffCell){
+      const pN = parseNum(d.prev), cN = parseNum(d.cur);
+      if (pN !== null && cN !== null){
+        const diff = cN - pN;
+        diffCell.textContent = fmtNum(diff);
+        diffCell.className = 'diff' + (diff < 0 ? ' neg' : '');
+      } else {
+        diffCell.textContent = '—';
+        diffCell.className = 'diff empty';
+      }
+    }
+  }
+}
+
+function insertComma(v, pos){
+  let cnt = 0, out = '';
+  for (const ch of v){
+    out += ch;
+    if (/\d/.test(ch)){
+      cnt++;
+      if (cnt === pos) out += ',';
+    }
+  }
+  return out;
+}
+
+function selectCell(obj, field){
+  /* повторный тап по той же ячейке закрывает клавиатуру */
+  if (selObj === obj && selField === field){
+    closeKbd();
+    return;
+  }
+  selObj = obj;
+  selField = field;
+  displayMode = 'obj';
+  render();
+}
+
+function tap(k){
+  if (!selObj) { toast('Сначала выберите ячейку'); return; }
+  displayMode = 'value';
+  if (!data[selObj]) data[selObj] = {};
+  let v = data[selObj][selField] || '';
+  if (k === ',' && v.includes(',')) return;
+  if (v.length >= 12) return;
+  v += k;
+  /* авто-возврат запятой на место по норме */
+  const n = getNorm(selObj);
+  if (k !== ',' && n && n.c !== null && n.c !== undefined && !v.includes(',')){
+    if (n.c === 0 && digitsOf(v) === 1) v = ',' + v;
+    else if (n.c > 0 && digitsOf(v) === n.c + 1) v = insertComma(v, n.c);
+  }
+  data[selObj][selField] = v;
+  updateCell(selObj, selField);
+  updateDisplay();
+  saveStateDebounced();
+}
+
+function backspace(){
+  if (!selObj) return;
+  displayMode = 'value';
+  if (!data[selObj]) return;
+  let v = data[selObj][selField] || '';
+  v = v.slice(0, -1);
+  while (v.endsWith(',')) v = v.slice(0, -1);
+  if (v === '') delete data[selObj][selField];
+  else data[selObj][selField] = v;
+  updateCell(selObj, selField);
+  updateDisplay();
+  saveStateDebounced();
+}
+
+function closeKbd(){
+  selObj = null;
+  selField = null;
+  displayMode = 'obj';
+  render();
+}
+
+/* === ЗАПИСЬ НОРМЫ: долгое нажатие на ✓ (1 секунда) === */
+function recordNorm(){
+  if (!selObj || !selField){ toast('Сначала выберите ячейку'); return; }
+  const v = (data[selObj] || {})[selField] || '';
+  const d = digitsOf(v);
+  //if (d === 0){ toast('Нет цифр — норму не записать'); return; }
+  if (d === 0){return; } //  toast('Нет цифр — норму не записать'); 
+  lenMem[selObj] = { d: d, c: commaPosOf(v) };
+  saveStateDebounced();
+  render();
+  //toast('Норма: ' + d + ' цифр');
+}
+
+function exportXLSX(){
+  if (typeof XLSX === 'undefined'){
+    //toast('Библиотека Excel не загрузилась. Проверьте интернет.');
+    return;
+  }
+  const rows = [[ 'Объект', datePrev || 'Вчера', dateCur || 'Сегодня', 'Расход' ]];
+  objs.forEach(o => {
+    const d = data[o] || {};
+    const p = d.prev !== undefined ? d.prev : '';
+    const c = d.cur  !== undefined ? d.cur  : '';
+    const pN = parseNum(p), cN = parseNum(c);
+    const diff = (pN !== null && cN !== null) ? Math.round((cN - pN) * 100) / 100 : '';
+    rows.push([ o, pN !== null ? pN : '', cN !== null ? cN : '', diff ]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [ { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 } ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Счётчики');
+  const d = new Date();
+  const stamp = d.getFullYear() + '-' +
+    String(d.getMonth()+1).padStart(2,'0') + '-' +
+    String(d.getDate()).padStart(2,'0');
+  XLSX.writeFile(wb, `schetchiki_${stamp}.xlsx`);
+}
+
+/* срез последних N цифр; запятая из зоны среза исчезает, висячей не остаётся */
+function cutDigits(v, n){
+  let s = String(v === undefined || v === null ? '' : v);
+  let removed = 0;
+  while (s.length > 0 && removed < n){
+    const ch = s.charAt(s.length - 1);
+    if (ch >= '0' && ch <= '9') removed++;
+    s = s.slice(0, -1);
+  }
+  while (s.endsWith(',')) s = s.slice(0, -1);
+  return s;
+}
+
+/* страж: смотрим ТОЛЬКО на левый столбец.
+   Если хоть у одного значения цифр меньше, чем в норме — хвосты уже обрезаны */
+function tailsAlreadyCut(){
+  for (let i = 0; i < objs.length; i++){
+    const o = objs[i];
+    const d = data[o];
+    if (!d) continue;
+    const prevStr = d.prev !== undefined ? String(d.prev) : '';
+    if (prevStr === '') continue;
+    const n = getNorm(o);
+    if (!n) continue;
+    if (digitsOf(prevStr) < n.d) return true;
+  }
+  return false;
+}
+
+/* Удержание T: срез хвостов в левом + копия головы из левого в правый (поверх) */
+function cutTails(){
+  if (tailsAlreadyCut()){
+    showModal(
+      '<h3>Хвосты обрезаны</h3>' +
+      '<p>Хвосты уже обрезаны. Повторная обрезка не выполняется.</p>' +
+      '<div class="row">' +
+      '<button type="button" class="ok" data-act="cancel">Понятно</button>' +
+      '</div>',
+      () => {}
+    );
+    return;
+  }
+
+  let cut = 0, copied = 0;
+
+  for (let i = 0; i < objs.length; i++){
+    const o = objs[i];
+    if (i >= CUT_LENGTHS.length) break;
+    const cutCount = CUT_LENGTHS[i];
+    if (cutCount <= 0) continue;
+    const d = data[o];
+    if (!d) continue;
+    const prevStr = d.prev !== undefined ? String(d.prev) : '';
+    if (digitsOf(prevStr) === 0) continue; /* слева пусто — нечего резать и копировать */
+
+    /* норма: из памяти или из показаний ДО среза; только растёт */
+    let fullD, c;
+    if (lenMem[o] && lenMem[o].d){
+      fullD = lenMem[o].d;
+      c = (lenMem[o].c === undefined ? null : lenMem[o].c);
+    } else {
+      fullD = Math.max(digitsOf(prevStr), digitsOf(String(d.cur !== undefined ? d.cur : '')));
+      c = commaPosOf(prevStr);
+    }
+    if (fullD > 0){
+      if (!lenMem[o]) lenMem[o] = { d: fullD, c: c };
+      else {
+        lenMem[o].d = Math.max(lenMem[o].d, fullD);
+        if (lenMem[o].c === null && c !== null) lenMem[o].c = c;
+      }
+    }
+
+    /* срез по цифрам; значения короче среза не трогаем */
+    const np = digitsOf(prevStr) > cutCount ? cutDigits(prevStr, cutCount) : prevStr;
+    if (np !== prevStr){ d.prev = np; cut++; }
+
+    /* голова из левого — в правый столбец, поверх всего */
+    d.cur = np;
+    copied++;
+  }
+
+  selObj = null;
+  selField = null;
+  render();
+  //toast(cut > 0 ? ('Хвосты обрезаны: ' + cut + '. В правый: ' + copied) : 'Нечего обрезать');
+}
+
+function clearAll(){
+  const labelPrev = datePrev || 'Вчера';
+  const labelCur  = dateCur  || 'Сегодня';
+
+  let html = '<h3>Что очистить?</h3>';
+  html += '<p>Отметьте поля, которые нужно обнулить у всех объектов.</p>';
+  html += '<div class="import-list">';
+  html += `<label><input type="checkbox" id="clrPrev" checked>`
+        + `<span>${esc(labelPrev)}</span></label>`;
+  html += `<label><input type="checkbox" id="clrCur" checked>`
+        + `<span>${esc(labelCur)}</span></label>`;
+  html += '</div>';
+  html += '<div class="row">'
+        + '<button type="button" class="cancel" data-act="cancel">Отмена</button>'
+        + '<button type="button" class="danger" data-act="ok">Очистить</button>'
+        + '</div>';
+
+  showModal(html, (act) => {
+    if (act !== 'ok') return;
+    const doPrev = document.getElementById('clrPrev')?.checked;
+    const doCur = document.getElementById('clrCur')?.checked;
+    if (!doPrev && !doCur){ toast('Ничего не выбрано'); return; }
+
+    let affected = 0;
+    Object.keys(data).forEach(name => {
+      const d = data[name];
+      if (!d) return;
+      if ((doPrev && d.prev !== undefined) || (doCur && d.cur !== undefined)) affected++;
+    });
+    //if (!affected){ toast('Нечего очищать'); return; }
+    if (!affected){ return; } //toast('Нечего очищать'); 
+	
+    openModalNoAutoClose(`
+      <h3>Подтвердите удаление</h3>
+      <p>Будет очищено объектов: <b>${affected}</b>.<br>
+         Действие нельзя отменить.</p>
+      <div class="row">
+        <button type="button" class="cancel" data-act="cancel">Отмена</button>
+        <button type="button" class="danger" data-act="ok">Да, удалить</button>
+      </div>
+    `, (act2) => {
+      if (act2 !== 'ok') return;
+      let cleared = 0;
+      Object.keys(data).forEach(name => {
+        const d = data[name];
+        if (!d) return;
+        let touched = false;
+        if (doPrev && d.prev !== undefined){ delete d.prev; touched = true; }
+        if (doCur  && d.cur  !== undefined){ delete d.cur;  touched = true; }
+        if (!d.prev && !d.cur) delete data[name];
+        if (touched) cleared++;
+      });
+      selObj = null; selField = null;
+      render();
+      //toast('Очищено: ' + cleared);
+    });
+  });
+}
+
+let suppressAutoClose = false;
+
+function openModalNoAutoClose(html, onAct){
+  suppressAutoClose = true;
+  showModal(html, (act) => {
+    suppressAutoClose = false;
+    if (onAct) onAct(act);
+  });
+}
+
+function closeModal(){ $modalBack.hidden = true; $modal.innerHTML = ''; }
+
+function showModal(html, onAct){
+  $modal.innerHTML = html;
+  $modalBack.hidden = false;
+  $modal.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      const act = b.dataset.act || 'cancel';
+      const prevHTML = $modal.innerHTML;
+      if (onAct) onAct(act);
+      if ($modal.innerHTML === prevHTML && !suppressAutoClose){
+        closeModal();
+      }
+    });
+  });
+}
+
+let toastTimer = null;
+function toast(msg){
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $toast.classList.remove('show'), 2400);
+}
+
+/* тап по ячейке: под шторкой выделения нет, только тост */
+$tbl.addEventListener('click', (e) => {
+  const td = e.target.closest('td.val');
+  if (!td) return;
+  const field = td.dataset.field;
+  if ((colState === 1 && field === 'prev') || (colState === 2 && field === 'cur')){
+    //toast('Столбец закрыт шторкой');
+    return;
+  }
+  if (curtainMode && td.closest('tr').classList.contains('curt-dim')){
+    //toast('Строка под шторкой-линзой');
+    return;
+  }
+  selectCell(td.dataset.obj, field);
+});
+
+/* тап по "Расход" — шторка-линза */
+$tbl.addEventListener('click', (e) => {
+  const th = e.target.closest('th.diff');
+  if (!th) return;
+  curtainMode = !curtainMode;
+  $tbl.classList.toggle('curtain-on', curtainMode);
+  scheduleCurtain();
+});
+
+/* тап по "Объект" — цикл шторок: левая закрыта → правая закрыта → обе открыты */
+$tbl.addEventListener('click', (e) => {
+  const th = e.target.closest('th.obj-h');
+  if (!th) return;
+  colState = (colState + 1) % 3;
+  applyColCover();
+  if (colState === 1){
+    //toast('Левый столбец закрыт шторкой');
+    if (selField === 'prev') closeKbd();
+  } else if (colState === 2){
+    //toast('Правый столбец закрыт шторкой');
+    if (selField === 'cur') closeKbd();
+  } else {
+    //toast('Оба столбца открыты');
+  }
+});
+
+document.getElementById('display').addEventListener('click', () => {
+  if ($displayValue.textContent.trim() !== '—') return;
+  const cells = $tbl.querySelectorAll('td.obj');
+  if (cells.length < 2) return;
+  const r1 = cells[0].closest('tr').getBoundingClientRect();
+  const r2 = cells[1].closest('tr').getBoundingClientRect();
+  const step = r2.top - r1.top;
+  const top = Math.round($scroll.scrollTop) + step;
+  $scroll.scrollTo({ top, behavior: 'smooth' });
+});
+
+document.getElementById('kbd').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.k !== undefined) tap(b.dataset.k);
+});
+document.getElementById('btnBack').addEventListener('click', backspace);
+document.getElementById('btnClear').addEventListener('click', clearAll);
+
+/* === ✓ : запись нормы только при удержании 1 секунду === */
+const btnDone = document.getElementById('btnDone');
+let doneTimer = null;
+let doneHolding = false;
+let doneFired = false;
+
+btnDone.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!selObj || !selField){ toast('Сначала выберите ячейку'); return; }
+  doneHolding = true;
+  doneFired = false;
+  btnDone.classList.add('holding');
+  doneTimer = setTimeout(() => {
+    if (doneHolding){
+      doneFired = true;
+      btnDone.classList.remove('holding');
+      doneHolding = false;
+      recordNorm();
+    }
+  }, 1000);
+});
+const cancelDonePress = () => {
+  clearTimeout(doneTimer);
+  const wasHolding = doneHolding;
+  btnDone.classList.remove('holding');
+  doneHolding = false;
+  if (wasHolding && !doneFired){
+    toast('Держите ✓ 1 секунду'); //, чтобы записать норму
+  }
+};
+btnDone.addEventListener('pointerup', cancelDonePress);
+btnDone.addEventListener('pointerleave', cancelDonePress);
+btnDone.addEventListener('pointercancel', cancelDonePress);
+
+/* Долгое нажатие на X (Экспорт) */
+const btnX = document.getElementById('btnXLSX');
+let xPressTimer = null;
+let xHolding = false;
+
+btnX.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  xHolding = true;
+  btnX.classList.add('holding');
+  xPressTimer = setTimeout(() => {
+    if (xHolding) {
+      exportXLSX();
+      btnX.classList.remove('holding');
+      xHolding = false;
+    }
+  }, 500);
+});
+const cancelXPress = () => {
+  clearTimeout(xPressTimer);
+  btnX.classList.remove('holding');
+  xHolding = false;
+};
+btnX.addEventListener('pointerup', cancelXPress);
+btnX.addEventListener('pointerleave', cancelXPress);
+btnX.addEventListener('pointercancel', cancelXPress);
+
+/* T: удержание 1 секунда — сразу срез хвостов + копия в правый */
+const btnT = document.getElementById('btnImport');
+let tPressTimer = null;
+let tHolding = false;
+
+btnT.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  tHolding = true;
+  btnT.classList.add('holding');
+  tPressTimer = setTimeout(() => {
+    if (tHolding) {
+      btnT.classList.remove('holding');
+      tHolding = false;
+      cutTails();
+    }
+  }, 1000);
+});
+const cancelTPress = () => {
+  clearTimeout(tPressTimer);
+  btnT.classList.remove('holding');
+  tHolding = false;
+};
+btnT.addEventListener('pointerup', cancelTPress);
+btnT.addEventListener('pointerleave', cancelTPress);
+btnT.addEventListener('pointercancel', cancelTPress);
+
+window.addEventListener('keydown', (e) => {
+  if (!$modalBack.hidden) return;
+  if (e.key >= '0' && e.key <= '9') { tap(e.key); e.preventDefault(); }
+  else if (e.key === ',' || e.key === '.') { tap(','); e.preventDefault(); }
+  else if (e.key === 'Backspace') { backspace(); e.preventDefault(); }
+  else if (e.key === 'Escape') { closeKbd(); }
+});
+
+$modalBack.addEventListener('click', (e) => {
+  if (e.target === $modalBack) closeModal();
+});
+
+$scroll.addEventListener('scroll', scheduleCurtain, { passive: true });
+window.addEventListener('resize', scheduleCurtain);
+
+loadState();
+initDatesAuto();
+render(false);
+
+})();
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('sw.js');
+  });
+}
+</script>
+</body>
+</html>
