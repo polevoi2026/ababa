@@ -406,10 +406,20 @@ function patternHTML(o, v){
     for (let i = 0; i < tail; i++) t += '<span class="ph">_</span>';
     return t;
   }
+  /* запятая уже набрана — показываем её там, где её поставил пользователь */
+  if (hasC){
+    const ci = v.indexOf(',');
+    const head = v.slice(0, ci).replace(/\D/g, '');
+    const tail = v.slice(ci + 1).replace(/\D/g, '');
+    let t = esc(head) + ',' + esc(tail);
+    const pad = Math.max(0, n.d - head.length - tail.length);
+    for (let i = 0; i < pad; i++) t += '<span class="ph">_</span>';
+    return t;
+  }
   let out = '';
   const total = Math.max(n.d, ds.length);
   for (let i = 0; i < total; i++){
-    if (i === n.c) out += hasC ? ',' : '<span class="ph-c">,</span>';
+    if (i === n.c) out += '<span class="ph-c">,</span>';
     out += (i < ds.length) ? esc(ds[i]) : '<span class="ph">_</span>';
   }
   return out;
@@ -923,7 +933,6 @@ $tbl.addEventListener('click', (e) => {
 });
 
 document.getElementById('display').addEventListener('click', () => {
-  if ($displayValue.textContent.trim() !== '—') return;
   const cells = $tbl.querySelectorAll('td.obj');
   if (cells.length < 2) return;
   const r1 = cells[0].closest('tr').getBoundingClientRect();
